@@ -13,6 +13,9 @@ Das Partyspiel mit 6 Bechern und einem Würfel, direkt im Handy-Browser. Kein Do
 - Der goldene Becher zählt doppelt.
 - Wer nicht mehr mag, steigt aus. Niemand muss.
 
+## Tests
+Automatische Tests für Regeln, Abläufe, Design auf iPhone und iPad, Sounds und Kamera liegen im Ordner [`tests/`](tests/README.md). Anleitung und Spielregeln im [Wiki](https://github.com/lionstone3010/sixcup/wiki).
+
 ## Neu in Version 4.2.4
 - Karte ansehen im Spiel: „Karte spielen“ zeigt zuerst die eigene Karte (gedrückt halten), dann „Jetzt spielen“ oder „Zurück“. Bei „Konter?“ erst aufs eigene Bild, dann die Karte ansehen und „Kontern“. Im Menü neu: „Meine Karte ansehen“, auch für schon gespielte Karten
 - Gastgeber-Karte: Die ausgesuchte Person trinkt jetzt einen ganzen Becher statt eines Extra-Schlucks. Zählt als Becher, kostet im K.O.-Modus ein Herz, Spiegel, Glückspilz und Schutzengel wirken weiter. Die 6 Becher auf dem Tisch bleiben, wie sie sind
