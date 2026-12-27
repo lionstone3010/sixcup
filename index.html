@@ -198,10 +198,15 @@ details.more[open] summary::after{transform:rotate(-135deg)}
 .hold .face{position:absolute;inset:0;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;box-sizing:border-box;backface-visibility:hidden;transition:transform .35s cubic-bezier(.3,1.2,.5,1)}
 .hold .back{background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 2.5px rgba(255,255,255,.6);color:#fff}
 .hold .back .q{font-family:var(--display);font-weight:800;font-size:70px;line-height:1;opacity:.9}
-.hold .back small{font-weight:700;font-size:14px;opacity:.85}
+.hold .back small{font-weight:700;font-size:14px;opacity:.85;text-align:center}
 .hold .front{background:#fff;color:var(--ink);transform:rotateY(180deg)}
 .hold.show .back{transform:rotateY(-180deg)}
 .hold.show .front{transform:rotateY(0)}
+.sheet .hold{width:min(56vw,210px,24dvh);margin:4px auto 2px}
+.sheet .hold .face{gap:8px;padding:14px}
+@media (max-height:620px){.sheet .hold .back .q{font-size:52px}.sheet .hold .cardface .cn{font-size:22px}.sheet .hold .cardface .ct{font-size:14px}}
+.sheet .hold .back{background:var(--ink);box-shadow:none;color:#fff}
+.sheet .hold .front{box-shadow:inset 0 0 0 2.5px var(--ink)}
 .cardface .cn{font-family:var(--display);font-weight:800;font-size:clamp(28px,8vw,36px);line-height:1;letter-spacing:-.02em}
 .cardface .ct{font-size:15px;font-weight:700;color:var(--ink-soft);line-height:1.35}
 .cardface .none{font-family:var(--display);font-weight:800;font-size:26px;line-height:1.05}
@@ -672,7 +677,7 @@ const CARDS = {
   sabotage:    { name:"Sabotage",    kind:"attack", text:"Ein leerer Becher deiner Wahl wird sofort voll." },
   tausch:      { name:"Tausch",      kind:"attack", text:"Zwei Becher tauschen komplett den Platz." },
   umleitung:   { name:"Umleitung",   kind:"attack", text:"Du bestimmst, wer den nächsten vollen Becher trinkt." },
-  barkeeper:   { name:"Gastgeber",   kind:"attack", text:"Du bestimmst jemanden, der sofort einen Extra-Schluck trinkt." },
+  barkeeper:   { name:"Gastgeber",   kind:"attack", text:"Du bestimmst jemanden, der sofort einen ganzen Becher austrinkt." },
   glueckspilz: { name:"Glückspilz",  kind:"konter", text:"Wenn du trinken musst: Es fällt aus." },
   spiegel:     { name:"Spiegel",     kind:"konter", text:"Trifft dich jemand gezielt, geht es an den Absender zurück." },
   schutzengel: { name:"Schutzengel", kind:"konter", text:"Muss jemand anderes trinken, rettest du ihn." }
@@ -1026,6 +1031,10 @@ function eConfirm(){
         d.extras++;
         log({ kind:"kurz", pid:d.id, via:s.via, from:s.from });
         front.push(...hurt(d, 1, s.via));
+      } else if (s.ganz){
+        d.drinks++;
+        log({ kind:"ganz", pid:d.id, via:s.via, from:s.from });
+        front.push(...hurt(d, 1, "glass"));
       } else {
         const g = state.glasses[s.glass]; state.full[s.glass] = false;
         d.drinks++; if (g.type === "shot") d.shots++;
@@ -1103,7 +1112,9 @@ function ePickPlayer(tid){
   const by = P(s.by), t = P(tid);
   switch (s.purpose){
     case "duell": case "barkeeper":
-      state.steps.unshift({ t:"drink", who:tid, from:s.by, via:s.purpose, kurz:true, key:uid() });
+      // Gold-Duell: Extra-Schluck. Gastgeber: ein ganzer Becher (die 6 Becher auf dem Tisch bleiben, wie sie sind)
+      state.steps.unshift(s.purpose === "barkeeper" ? { t:"drink", who:tid, from:s.by, via:s.purpose, ganz:true, key:uid() }
+        : { t:"drink", who:tid, from:s.by, via:s.purpose, kurz:true, key:uid() });
       log({ kind:"target", pid:s.by, target:tid, via:s.purpose });
       break;
     case "rache": case "umleitung":
@@ -1276,6 +1287,7 @@ function shrink(src, opts){
     } else {
       const sc = Math.min(1, opts.max / Math.max(w0, h0));
       c.width = Math.round(w0 * sc); c.height = Math.round(h0 * sc);
+      if (opts.mirror){ ctx.translate(c.width, 0); ctx.scale(-1, 1); }
       ctx.drawImage(src, 0, 0, c.width, c.height);
     }
     return c.toDataURL("image/jpeg", opts.q || 0.74);
@@ -1808,22 +1820,50 @@ function renderPeek(){
     <span class="eyebrow">${multi ? "Handy an " + esc(p.name) : "Geheime Karte"}</span>
     <h1>${esc(p.name)}, nur du schaust hin</h1>
   </div>
-  <div class="hold" id="hold" role="button" aria-label="Gedrückt halten, um deine Karte zu sehen">
-    <div class="face back"><span class="q">?</span><small>Gedrückt halten</small></div>
-    <div class="face front cardface">
-      ${c ? `<span class="tag ${c.kind}">${c.kind === "attack" ? "Angriff" : "Konter"}</span><span class="cn">${c.name}</span><span class="ct">${c.text}</span>`
-          : `<span class="none">Keine Karte.</span><span class="ct">Aber das weiß ja keiner.</span>`}
-    </div>
-  </div>
+  ${holdCard(p)}
   <div class="stack">
     <button class="btn" data-act="peek-done">${more ? "Weiter · Handy an " + esc(more.name) : (state.peekReturn === "game" ? "Verstanden · los" : "Verstanden")}</button>
-    <p class="note">Karte spielen: im eigenen Zug auf „Karte spielen“. Konter: auf „Konter?“ und dann auf dein Bild.</p>
+    <p class="note">Vergessen? Im Spiel unter „Karte spielen“, „Konter?“ oder im Menü kannst du sie jederzeit wieder ansehen.</p>
   </div>`;
-  const h = document.getElementById("hold");
-  const on = e => { e.preventDefault(); h.classList.add("show"); };
-  const off = () => h.classList.remove("show");
-  h.addEventListener("pointerdown", on); h.addEventListener("pointerup", off); h.addEventListener("pointercancel", off); h.addEventListener("pointerleave", off);
-  h.addEventListener("contextmenu", e => e.preventDefault());
+  wireHold(app);
+}
+// Verdeckte Karte: nur sichtbar, solange der Finger draufbleibt
+function holdCard(p){
+  const c = p && p.card && CARDS[p.card];
+  const used = p && p.cardUsed && c;
+  return `<div class="hold" role="button" aria-label="Gedrückt halten, um die Karte zu sehen">
+    <div class="face back"><span class="q">?</span><small>Gedrückt halten</small></div>
+    <div class="face front cardface">
+      ${used ? `<span class="none">Schon gespielt.</span><span class="ct">Das war: ${c.name}</span>`
+        : c ? `<span class="tag ${c.kind}">${c.kind === "attack" ? "Angriff" : "Konter"}</span><span class="cn">${c.name}</span><span class="ct">${c.text}</span>`
+        : `<span class="none">Keine Karte.</span><span class="ct">Aber das weiß ja keiner.</span>`}
+    </div>
+  </div>`;
+}
+function wireHold(root){
+  root.querySelectorAll(".hold").forEach(h => {
+    const on = e => { e.preventDefault(); h.classList.add("show"); };
+    const off = () => h.classList.remove("show");
+    h.addEventListener("pointerdown", on); h.addEventListener("pointerup", off); h.addEventListener("pointercancel", off); h.addEventListener("pointerleave", off);
+    h.addEventListener("contextmenu", e => e.preventDefault());
+  });
+}
+// Karte im Spiel ansehen: zum Spielen, zum Kontern oder einfach nachschauen
+function myCardSheet(id, mode){
+  const p = P(id); if (!p) return;
+  const btns = mode === "play" ? `<button class="btn" data-act="card-play">Jetzt spielen</button><button class="btn alt" data-act="close-sheet">Zurück</button>`
+    : mode === "konter" ? `<button class="btn" data-act="konter-by" data-id="${p.id}">Kontern</button><button class="btn alt" data-act="konter">Zurück</button>`
+    : `<button class="btn alt" data-act="close-sheet">Fertig</button>`;
+  openSheet(mode === "konter" ? "Konter von " + p.name : "Karte von " + p.name, `
+    <p class="note" style="text-align:center">Nur ${esc(p.name)} schaut hin.</p>
+    ${holdCard(p)}
+    <div class="stack">${btns}</div>`);
+  wireHold(sheetRoot);
+}
+function cardWhoSheet(){
+  openSheet("Wessen Karte?", `
+    <p class="note" style="text-align:left">Tippe auf dein eigenes Bild und halte dann die Karte gedrückt.</p>
+    <div class="picks">${state.players.map(q => `<button class="pk" data-act="card-view-who" data-id="${q.id}">${avatar(q,"m")}<span>${esc(q.name)}</span></button>`).join("")}</div>`);
 }
 
 /* ---- Spiel ---- */
@@ -1868,10 +1908,10 @@ function renderGame(){
     verdict = `<span class="word">Auffüllen</span><span class="line">Becher ${s.glass + 1} ist leer${g.content ? " · " + esc(g.content) + " rein" : ""}</span>`;
     actions = `<button class="btn" data-act="confirm">Aufgefüllt${more ? "" : ` <span class="sub">· ${passLabel()}</span>`}</button>${cardBtn ? `<div class="minis">${cardBtn}</div>` : ""}`;
   } else if (s.t === "drink"){
-    const d = P(s.who); const g = s.kurz ? null : state.glasses[s.glass];
+    const d = P(s.who); const g = s.kurz || s.ganz ? null : state.glasses[s.glass];
     const fromP = s.from && P(s.from);
     const reason = s.via ? VIA[s.via] + (fromP ? " von " + esc(fromP.name) : "") : "";
-    const what = s.kurz ? "einen Extra-Schluck" : `Becher ${s.glass + 1}${g.type === "shot" ? " · den goldenen" : ""}${g.content ? " · " + esc(g.content) : ""}`;
+    const what = s.kurz ? "einen Extra-Schluck" : s.ganz ? "einen ganzen Becher · " + (VIA[s.via] || "") : `Becher ${s.glass + 1}${g.type === "shot" ? " · den goldenen" : ""}${g.content ? " · " + esc(g.content) : ""}`;
     const own = d && d.id === p.id;
     showDie = !!s.main && !camTip;
     const kd = s.kurz && s.n && (s.via === "doppel" || s.via === "drilling") ? kurzWhy(s, d) : "";
@@ -1891,7 +1931,7 @@ function renderGame(){
     showDie = false;
     const by = P(s.by);
     const T = { duell:["Gold-Duell!","wer trinkt einen Extra-Schluck mit?"], rache:["Rache!","wer trinkt den nächsten vollen Becher?"], joker:["Joker!","wer bekommt deinen Becher?"],
-      umleitung:["Umleitung!","wer trinkt den nächsten vollen Becher?"], barkeeper:["Gastgeber!","wer trinkt sofort einen Extra-Schluck?"], engel:["Schutzengel!","wen rettest du?"],
+      umleitung:["Umleitung!","wer trinkt den nächsten vollen Becher?"], barkeeper:["Gastgeber!","wer trinkt sofort einen ganzen Becher?"], engel:["Schutzengel!","wen rettest du?"],
       sabotage:["Sabotage!","tippe einen leeren Becher an."], tausch:["Tausch!", s.first == null ? "tippe den ersten Becher an." : "jetzt den zweiten Becher."] }[s.purpose];
     verdict = `<span class="word">${T[0]}</span><span class="line">${esc(by ? by.name : "")}, ${T[1]}</span>`;
     if (!glassPick) extra = `<div class="picks">${pickTargets(s).map(q => `<button class="pk" data-act="pick" data-id="${q.id}">${avatar(q,"m")}<span>${esc(q.name)}</span></button>`).join("")}</div>`;
@@ -2045,12 +2085,12 @@ function playerSheet(id){
 function historySheet(){
   const rows = state.history.slice().reverse().filter(h => h.kind !== "roll").slice(0, 100).map(h => {
     const q = P(h.pid); const nm = esc(q ? q.name : "?"); const tg = h.target && P(h.target) ? esc(P(h.target).name) : "";
-    const txt = { drink:`${nm} trinkt Becher ${h.roll}${h.via ? " · " + VIA[h.via] : ""}`, fill:`${nm} füllt auf`, kurz:`${nm} trinkt einen Extra-Schluck · ${VIA[h.via] || ""}`,
+    const txt = { drink:`${nm} trinkt Becher ${h.roll}${h.via ? " · " + VIA[h.via] : ""}`, fill:`${nm} füllt auf`, kurz:`${nm} trinkt einen Extra-Schluck · ${VIA[h.via] || ""}`, ganz:`${nm} trinkt einen ganzen Becher · ${VIA[h.via] || ""}`,
       leave:`${nm} steigt aus`, rejoin:`${nm} ist wieder dabei`, add:`${nm} kommt dazu`, ko:`${nm} ist K.O.`, card:`${nm} spielt ${CARDS[h.card] ? CARDS[h.card].name : "eine Karte"}`,
       konter:`${nm} kontert mit ${CARDS[h.card] ? CARDS[h.card].name : ""}${tg ? " · " + tg : ""}`, target:`${nm} wählt ${tg} · ${VIA[h.via] || ""}`,
       sabotage:`${nm} sabotiert Becher ${h.roll}`, tausch:`${nm} tauscht Becher ${h.a} und ${h.b}`, fullhouse:"Volles Haus!", allDrink:"Alle haben getrunken",
       doppel:`Doppel für ${nm}`, drilling:`Drilling für ${nm}`, saved:`${nm} rettet ${tg}` }[h.kind];
-    const dotCls = ["drink","kurz","allDrink"].includes(h.kind) ? "d" : (["card","konter","target","sabotage","tausch"].includes(h.kind) ? "c" : "f");
+    const dotCls = ["drink","kurz","ganz","allDrink"].includes(h.kind) ? "d" : (["card","konter","target","sabotage","tausch"].includes(h.kind) ? "c" : "f");
     const dot = `<span class="dot ${dotCls}">${h.roll || (h.kind === "leave" || h.kind === "ko" ? "–" : "•")}</span>`;
     return txt ? `<div class="r">${dot}<span>${txt}</span></div>` : "";
   }).join("");
@@ -2076,6 +2116,7 @@ function menuSheet(){
       <p class="note" style="text-align:left">Sitzt dann direkt nach ${esc(cur() ? cur().name : "")}.</p>
     </form>
     <div class="stack">
+      ${state.settings.cards ? `<button class="btn alt" data-act="card-view">${ICON.card} Meine Karte ansehen</button>` : ""}
       <button class="btn alt" data-act="rules">Regeln und Karten</button>
       ${canShareCard() ? `<button class="btn alt" data-act="share-link">${ICON.share} Spiel mit Freunden teilen</button>` : ""}
       <button class="btn alt" data-act="history">Verlauf</button>
@@ -2086,8 +2127,8 @@ function menuSheet(){
 }
 function konterSheet(){
   openSheet("Wer kontert?", `
-    <p class="note" style="text-align:left">Tippe auf dein eigenes Bild. Passt deine Karte, wird sie sofort gespielt.</p>
-    <div class="picks">${active().map(q => `<button class="pk" data-act="konter-by" data-id="${q.id}">${avatar(q,"m")}<span>${esc(q.name)}</span></button>`).join("")}</div>`);
+    <p class="note" style="text-align:left">Tippe auf dein eigenes Bild. Dann siehst du deine Karte und kannst kontern.</p>
+    <div class="picks">${active().map(q => `<button class="pk" data-act="konter-who" data-id="${q.id}">${avatar(q,"m")}<span>${esc(q.name)}</span></button>`).join("")}</div>`);
 }
 
 /* ---- Effekte (Overlays) ---- */
@@ -2212,7 +2253,7 @@ function doRoll(){
 let camStream = null, camFacing = "environment";
 function proofContext(){
   const s = state.steps[0]; if (!s || (s.t !== "drink" && s.t !== "allDrink")) return null;
-  return { key:s.key, pid: s.t === "drink" ? s.who : null, label: s.t === "allDrink" ? "Volles Haus" : (s.kurz ? "Extra-Schluck · " + (VIA[s.via] || "") : "Becher " + (s.glass + 1) + (state.glasses[s.glass].type === "shot" ? " · golden" : "") + (state.glasses[s.glass].content ? " · " + state.glasses[s.glass].content : "")) };
+  return { key:s.key, pid: s.t === "drink" ? s.who : null, label: s.t === "allDrink" ? "Volles Haus" : (s.kurz ? "Extra-Schluck · " + (VIA[s.via] || "") : s.ganz ? "Ganzer Becher · " + (VIA[s.via] || "") : "Becher " + (s.glass + 1) + (state.glasses[s.glass].type === "shot" ? " · golden" : "") + (state.glasses[s.glass].content ? " · " + state.glasses[s.glass].content : "")) };
 }
 function addProof(ctx, frames){
   const ids = frames.map(d => { const id = "pr_" + uid(); savePhoto(id, d); return id; });
@@ -2232,10 +2273,14 @@ async function openCam(ctx){
     <div class="bar"><button class="cb" data-cam="cancel">Abbrechen</button><button class="shutter" data-cam="shoot" aria-label="Boomerang aufnehmen"></button><button class="cb" data-cam="flip">Drehen</button></div>`;
   document.body.appendChild(root);
   const video = root.querySelector("video");
+  let mirrored = false; // Frontkamera wie die Selfie-Kamera des Handys spiegeln, Rückkamera nie
   const start = async () => {
     try {
       if (camStream) camStream.getTracks().forEach(t => t.stop());
       camStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:camFacing, width:{ ideal:720 }, height:{ ideal:960 } }, audio:false });
+      const tr = camStream.getVideoTracks()[0], fm = tr && tr.getSettings ? tr.getSettings().facingMode : null;
+      mirrored = (fm || camFacing) === "user";
+      video.style.transform = mirrored ? "scaleX(-1)" : "";
       video.srcObject = camStream; await video.play().catch(() => {});
     } catch(e){
       root.innerHTML = `<div class="msg"><b style="font-size:20px">Kamera nicht freigegeben</b><span>Du kannst stattdessen ein normales Foto machen.</span>
@@ -2253,7 +2298,7 @@ async function openCam(ctx){
       b.disabled = true; const frames = [];
       for (let k = 0; k < 4; k++){
         root.classList.remove("snap"); void root.offsetWidth; root.classList.add("snap");
-        const d = shrink(video, { max:360, square:false, q:0.7 }); if (d) frames.push(d);
+        const d = shrink(video, { max:360, square:false, q:0.7, mirror:mirrored }); if (d) frames.push(d);
         await new Promise(r => setTimeout(r, 140));
       }
       closeCam();
@@ -2698,7 +2743,12 @@ document.addEventListener("click", async e => {
     case "share-go": doShare(el); break;
     case "share-link": shareLink(); break;
     case "moved-ok": movedNote = false; LS.set("tw_moved", "1"); render(); break;
-    case "card": {
+    case "card": { const q = cur(); if (q) myCardSheet(q.id, "play"); break; }
+    case "card-view": cardWhoSheet(); break;
+    case "card-view-who": myCardSheet(el.dataset.id, "view"); break;
+    case "konter-who": myCardSheet(el.dataset.id, "konter"); break;
+    case "card-play": {
+      closeSheet();
       const r = act(() => ePlayCard());
       if (r === "none") toast("Du hast keine Karte"); else if (r === "mismatch") toast("Deine Karte passt hier nicht");
       break;
